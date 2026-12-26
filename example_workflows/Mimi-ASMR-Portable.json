@@ -1,0 +1,553 @@
+{
+  "id": "772646b6-ebb8-4b97-94e0-b4d0941e1395",
+  "revision": 2,
+  "last_node_id": 6,
+  "last_link_id": 4,
+  "nodes": [
+    {
+      "id": 1,
+      "type": "LoadAudio",
+      "title": "01   上传自己的日语参考录音",
+      "pos": [
+        40,
+        70
+      ],
+      "size": [
+        350,
+        190
+      ],
+      "flags": {},
+      "order": 0,
+      "mode": 0,
+      "inputs": [
+        {
+          "name": "audio",
+          "type": "COMBO",
+          "label": "参考录音",
+          "link": null,
+          "widget": {
+            "name": "audio"
+          }
+        }
+      ],
+      "outputs": [
+        {
+          "name": "AUDIO",
+          "type": "AUDIO",
+          "slot_index": 0,
+          "links": [
+            1
+          ],
+          "label": "参考音频"
+        }
+      ],
+      "properties": {
+        "Node name for S&R": "LoadAudio"
+      },
+      "widgets_values": [
+        "",
+        null,
+        null
+      ],
+      "color": "#213940",
+      "bgcolor": "#2a474d"
+    },
+    {
+      "id": 2,
+      "type": "MimiASMRVoice",
+      "title": "02   参考原文  ·  模型选择",
+      "pos": [
+        25,
+        355
+      ],
+      "size": [
+        430,
+        300
+      ],
+      "flags": {},
+      "order": 1,
+      "mode": 0,
+      "inputs": [
+        {
+          "name": "reference",
+          "type": "AUDIO",
+          "label": "参考音频",
+          "link": 1
+        },
+        {
+          "name": "transcript",
+          "type": "STRING",
+          "label": "参考录音原文",
+          "link": null,
+          "widget": {
+            "name": "transcript"
+          }
+        },
+        {
+          "name": "start",
+          "type": "FLOAT",
+          "label": "开始位置（秒）",
+          "link": null,
+          "widget": {
+            "name": "start"
+          }
+        },
+        {
+          "name": "duration",
+          "type": "FLOAT",
+          "label": "参考时长（秒）",
+          "link": null,
+          "widget": {
+            "name": "duration"
+          }
+        },
+        {
+          "name": "model_name",
+          "type": "COMBO",
+          "label": "模型",
+          "link": null,
+          "widget": {
+            "name": "model_name"
+          }
+        }
+      ],
+      "outputs": [
+        {
+          "name": "MIMI_VOICE",
+          "type": "MIMI_VOICE",
+          "slot_index": 0,
+          "links": [
+            2
+          ],
+          "label": "音色"
+        }
+      ],
+      "properties": {
+        "Node name for S&R": "MimiASMRVoice"
+      },
+      "widgets_values": [
+        "",
+        0,
+        0
+      ],
+      "color": "#213940",
+      "bgcolor": "#2a474d"
+    },
+    {
+      "id": 3,
+      "type": "MimiASMRSpeak",
+      "title": "03   写台词  ·  Drama-3 日语合成",
+      "pos": [
+        495,
+        70
+      ],
+      "size": [
+        392,
+        452
+      ],
+      "flags": {},
+      "order": 2,
+      "mode": 0,
+      "inputs": [
+        {
+          "name": "voice",
+          "type": "MIMI_VOICE",
+          "label": "音色",
+          "link": 2
+        },
+        {
+          "name": "text",
+          "type": "STRING",
+          "label": "要生成的日语台词",
+          "link": null,
+          "widget": {
+            "name": "text"
+          }
+        },
+        {
+          "name": "split",
+          "type": "COMBO",
+          "label": "分段",
+          "link": null,
+          "widget": {
+            "name": "split"
+          }
+        },
+        {
+          "name": "seed",
+          "type": "INT",
+          "label": "种子",
+          "link": null,
+          "widget": {
+            "name": "seed"
+          }
+        },
+        {
+          "name": "temperature",
+          "type": "FLOAT",
+          "label": "温度",
+          "link": null,
+          "widget": {
+            "name": "temperature"
+          }
+        },
+        {
+          "name": "top_p",
+          "type": "FLOAT",
+          "label": "Top P",
+          "link": null,
+          "widget": {
+            "name": "top_p"
+          }
+        },
+        {
+          "name": "top_k",
+          "type": "INT",
+          "label": "Top K",
+          "link": null,
+          "widget": {
+            "name": "top_k"
+          }
+        },
+        {
+          "name": "max_seconds",
+          "type": "FLOAT",
+          "label": "单段上限（秒）",
+          "link": null,
+          "widget": {
+            "name": "max_seconds"
+          }
+        },
+        {
+          "name": "pause_frames",
+          "type": "INT",
+          "label": "句内停顿上限（帧）",
+          "link": null,
+          "widget": {
+            "name": "pause_frames"
+          }
+        },
+        {
+          "name": "device",
+          "type": "COMBO",
+          "label": "推理设备",
+          "link": null,
+          "widget": {
+            "name": "device"
+          }
+        }
+      ],
+      "outputs": [
+        {
+          "name": "MIMI_TAKES",
+          "type": "MIMI_TAKES",
+          "slot_index": 0,
+          "links": [
+            3
+          ],
+          "label": "分段干声"
+        }
+      ],
+      "properties": {
+        "Node name for S&R": "MimiASMRSpeak"
+      },
+      "widgets_values": [
+        "明日のことは、明日、考えよう。\nそのまま、眠っていいよ。",
+        "按句号和换行",
+        307,
+        "fixed",
+        1,
+        0.9,
+        30,
+        25,
+        24,
+        "GPU · Vulkan"
+      ],
+      "color": "#44334f",
+      "bgcolor": "#51405c"
+    },
+    {
+      "id": 4,
+      "type": "MimiASMRKU100",
+      "title": "04   KU100 贴耳  ·  声场与声音细节",
+      "pos": [
+        970,
+        70
+      ],
+      "size": [
+        380,
+        428
+      ],
+      "flags": {},
+      "order": 3,
+      "mode": 0,
+      "inputs": [
+        {
+          "name": "takes",
+          "type": "MIMI_TAKES",
+          "label": "分段干声",
+          "link": 3
+        },
+        {
+          "name": "mode",
+          "type": "COMBO",
+          "label": "声场",
+          "link": null,
+          "widget": {
+            "name": "mode"
+          }
+        },
+        {
+          "name": "radius",
+          "type": "FLOAT",
+          "label": "起始距离（cm）",
+          "link": null,
+          "widget": {
+            "name": "radius"
+          }
+        },
+        {
+          "name": "end_radius",
+          "type": "FLOAT",
+          "label": "结束距离（cm）",
+          "link": null,
+          "widget": {
+            "name": "end_radius"
+          }
+        },
+        {
+          "name": "angle",
+          "type": "INT",
+          "label": "起始角度（°）",
+          "link": null,
+          "widget": {
+            "name": "angle"
+          }
+        },
+        {
+          "name": "end_angle",
+          "type": "INT",
+          "label": "结束角度（°）",
+          "link": null,
+          "widget": {
+            "name": "end_angle"
+          }
+        },
+        {
+          "name": "gap",
+          "type": "FLOAT",
+          "label": "段间留白（秒）",
+          "link": null,
+          "widget": {
+            "name": "gap"
+          }
+        },
+        {
+          "name": "speed",
+          "type": "FLOAT",
+          "label": "语速倍率",
+          "link": null,
+          "widget": {
+            "name": "speed"
+          }
+        },
+        {
+          "name": "pitch",
+          "type": "FLOAT",
+          "label": "音高（半音）",
+          "link": null,
+          "widget": {
+            "name": "pitch"
+          }
+        },
+        {
+          "name": "volume",
+          "type": "FLOAT",
+          "label": "音量（dB）",
+          "link": null,
+          "widget": {
+            "name": "volume"
+          }
+        },
+        {
+          "name": "de_ess",
+          "type": "FLOAT",
+          "label": "齿音抑制",
+          "link": null,
+          "widget": {
+            "name": "de_ess"
+          }
+        },
+        {
+          "name": "devoice",
+          "type": "FLOAT",
+          "label": "弱化有声成分",
+          "link": null,
+          "widget": {
+            "name": "devoice"
+          }
+        },
+        {
+          "name": "trim",
+          "type": "BOOLEAN",
+          "label": "修剪首尾静音",
+          "link": null,
+          "widget": {
+            "name": "trim"
+          }
+        },
+        {
+          "name": "save_wav",
+          "type": "BOOLEAN",
+          "label": "保存 WAV",
+          "link": null,
+          "widget": {
+            "name": "save_wav"
+          }
+        }
+      ],
+      "outputs": [
+        {
+          "name": "AUDIO",
+          "type": "AUDIO",
+          "slot_index": 0,
+          "links": [
+            4
+          ],
+          "label": "双耳音频"
+        }
+      ],
+      "properties": {
+        "Node name for S&R": "MimiASMRKU100"
+      },
+      "widgets_values": [
+        "左起交替",
+        16,
+        13.8,
+        76,
+        88,
+        0.8,
+        1,
+        0,
+        0,
+        1,
+        0,
+        true,
+        true
+      ],
+      "color": "#273650",
+      "bgcolor": "#324762"
+    },
+    {
+      "id": 5,
+      "type": "PreviewAudio",
+      "title": "05   双耳试听  ·  推荐戴耳机",
+      "pos": [
+        990,
+        590
+      ],
+      "size": [
+        360,
+        115
+      ],
+      "flags": {},
+      "order": 4,
+      "mode": 0,
+      "inputs": [
+        {
+          "name": "audio",
+          "type": "AUDIO",
+          "label": "双耳音频",
+          "link": 4
+        }
+      ],
+      "outputs": [
+        {
+          "name": "AUDIO",
+          "type": "AUDIO",
+          "slot_index": 0,
+          "links": [],
+          "label": "音频"
+        }
+      ],
+      "properties": {
+        "Node name for S&R": "PreviewAudio"
+      },
+      "widgets_values": [],
+      "color": "#273650",
+      "bgcolor": "#324762"
+    },
+    {
+      "id": 6,
+      "type": "Note",
+      "title": "Mimi   /   使用提示",
+      "pos": [
+        495,
+        603
+      ],
+      "size": [
+        392,
+        152
+      ],
+      "flags": {},
+      "order": 5,
+      "mode": 0,
+      "inputs": [],
+      "outputs": [],
+      "properties": {
+        "Node name for S&R": "Note"
+      },
+      "widgets_values": [
+        "手动放入一个模型到 models/mimi_asmr。\n推荐 small-IQ3_XXS，完整版 Q4_K / Q5_K 未实测。\n01 上传日语录音，02 填原文并在底部选模型。\n03 写台词，04 调声场，运行后在 05 试听。\n完整文件名和下载页见 02 模型提示或 README。"
+      ],
+      "color": "#3d3729",
+      "bgcolor": "#504733"
+    }
+  ],
+  "links": [
+    [
+      1,
+      1,
+      0,
+      2,
+      0,
+      "AUDIO"
+    ],
+    [
+      2,
+      2,
+      0,
+      3,
+      0,
+      "MIMI_VOICE"
+    ],
+    [
+      3,
+      3,
+      0,
+      4,
+      0,
+      "MIMI_TAKES"
+    ],
+    [
+      4,
+      4,
+      0,
+      5,
+      0,
+      "AUDIO"
+    ]
+  ],
+  "groups": [],
+  "config": {},
+  "extra": {
+    "ds": {
+      "scale": 0.9,
+      "offset": [
+        65,
+        60
+      ]
+    }
+  },
+  "version": 0.4
+}

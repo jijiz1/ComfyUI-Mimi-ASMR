@@ -1,0 +1,110 @@
+"""Render cached takes with the same dependencies as ComfyUI's audio nodes."""
+from io import BytesIO
+import struct
+import wave
+
+import av
+import numpy as np
+from scipy import signal
+
+from . import dsp
+from .dsp import SR
+
+
+def trim_silence(x):
+    # Keep enough headroom for quiet consonants, even on a very soft reference.
+    envelope = signal.fftconvolve(x*x, np.ones(882)/882, mode="same")
+    active = np.flatnonzero(envelope > max(10**(-64/10), envelope.max()*1e-5))
+    if not active.size:
+        raise ValueError("合成结果只有静音，请检查参考音频或换一个种子。")
+    return x[max(0, active[0]-round(.052*SR)):active[-1]+round(.09*SR)]
+
+
+def tempo_pitch(x, speed, pitch):
+    if speed == 1 and pitch == 0:
+        return x
+    rate = round(SR*2**(pitch/12))
+    tempo = speed*SR/rate
+    steps = [tempo] if .5 <= tempo <= 2 else [tempo**.5] * 2
+    graph = av.filter.Graph()
+    src = graph.add_abuffer(sample_rate=rate, format="flt", layout="mono")
+    sink = graph.add("abuffersink")
+    graph.link_nodes(src, graph.add("aresample", str(SR)),
+                     *(graph.add("atempo", str(t)) for t in steps),
+                     graph.add("aformat", "sample_fmts=flt"), sink)
+    graph.configure()
+    padded = np.pad(x, (0, round(.12*SR))).astype(np.float32)
+    frame = av.AudioFrame.from_ndarray(padded[None, :], format="flt", layout="mono")
+    frame.sample_rate, frame.pts = rate, 0
+    src.push(frame)
+    src.push(None)
+    chunks = []
+    while True:
+        try:
+            chunks.append(sink.pull().to_ndarray().ravel())
+        except av.error.EOFError:
+            break
+    return np.concatenate(chunks)[:round(len(x)/speed)].astype(float)
+
+
+def trajectory(config, index):
+    a, b = config["angle"], config["end_angle"]
+    mode = config["mode"]
+    if mode == 5:
+        return a, b
+    side = (1 if index % 2 == 0 else -1)
+    sign = (side, -side, 1, -1, 0)[mode]
+    return sign*abs(a), sign*abs(b)
+
+
+def mix(clips, config, check_interrupt):
+    parts = [np.zeros((round(.18*SR), 2))]
+    for i, clip in enumerate(clips):
+        check_interrupt()
+        with wave.open(BytesIO(clip), "rb") as f:
+            if f.getnchannels() != 1 or f.getsampwidth() != 2 or f.getframerate() != SR:
+                raise ValueError("需要 44.1 kHz、16 位单声道的 Drama-3 输出。")
+            x = np.frombuffer(f.readframes(f.getnframes()), dtype="<i2").astype(float) / 32768
+        if not len(x) or np.max(np.abs(x)) < .001:
+            raise ValueError(f"第 {i+1} 段合成无效或为静音，请检查参考和台词，或更换种子。")
+        if config["trim"]:
+            x = trim_silence(x)
+        x = dsp.prepare_audio(x)
+        if config["devoice"]:
+            x = dsp.remove_tone(x, config["devoice"])
+        x = tempo_pitch(x, config["speed"], config["pitch"])
+        for buf, seconds in ((x, .026), (x[::-1], .028)):
+            n = min(round(SR*seconds), len(x)//2)
+            buf[:n] *= np.sin(np.linspace(0, np.pi/2, n))**2
+        a, b = trajectory(config, i)
+        y = dsp.spatialize(x, a, config["radius"], (b, config["end_radius"]))
+        rms = np.sqrt(np.mean(y*y, axis=0)).max()
+        y *= min(dsp.gain(-27)/max(rms, 1e-12), .89/max(np.abs(y).max(), 1e-12))
+        y = dsp.process(y, -23.8, config["de_ess"])
+        if i:
+            parts.append(np.zeros((round(config["gap"]*SR), 2)))
+        parts.append(y)
+    parts.append(np.zeros((round(.45*SR), 2)))
+    master = np.vstack(parts)
+    if not np.isfinite(master).all() or not np.any(master):
+        raise ValueError("渲染结果无效，请检查台词与参考音频。")
+    master *= min(dsp.gain(3.1 + config["volume"]), .78/np.max(np.abs(master)))
+    return np.rint(master * 32767).astype("<i2")
+
+
+def save_wav(path, pcm, is_mimi):
+    comment = "AI-generated Japanese speech. "
+    if is_mimi:
+        comment += "音声素材：あみたろの声素材工房（https://amitaro.net/） • "
+    comment += "KU100 simulation, NF025: Johannes M. Arend, TH Köln, CC BY-SA 3.0"
+    # RIFF LIST/INFO stores the source credit independently of the workflow.
+    value = comment.encode("utf-8") + b"\0"
+    info = b"INFOICMT" + struct.pack("<I", len(value)) + value + b"\0" * (len(value) % 2)
+    with path.open("xb") as stream:
+        with wave.open(stream, "wb") as wav:
+            wav.setparams((2, 2, SR, 0, "NONE", ""))
+            wav.writeframes(pcm.tobytes())
+        stream.write(b"LIST" + struct.pack("<I", len(info)) + info)
+        size = stream.tell() - 8
+        stream.seek(4)
+        stream.write(struct.pack("<I", size))

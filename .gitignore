@@ -1,0 +1,10 @@
+__pycache__/
+*.py[cod]
+model_dir.txt
+*.gguf
+*.wav
+*.mp3
+*.flac
+*.safetensors
+.env
+example_workflows/Mimi-ASMR-KU100.json
