@@ -1,5 +1,6 @@
 """Local Drama-3 Japanese synthesis and KU100 stereo for ComfyUI."""
 import hashlib
+import logging
 import os
 from pathlib import Path
 import re
@@ -148,6 +149,33 @@ class MimiVoice(io.ComfyNode):
             return io.NodeOutput((voice.read_bytes(), is_mimi, model, has_silence_codes))
 
 
+def synthesize_take(command, directory, index, line, seed, pause_frames):
+    """Retry silence locally, keeping the numbering and seeds of later lines."""
+    number = index + 1
+    # A leading stage direction or a long ellipsis can swallow a short interjection.
+    plain = re.sub(r"^(?:(?:\[[^\[\]\n]+\]|[…⋯]+|\.{3,})\s*)+", "", line)
+    simplify = plain != line and any(ch.isalnum() for ch in plain)
+    for attempt in range(3):
+        fallback = attempt == 2 and simplify
+        words = plain if fallback else line
+        current = (seed + index + (0 if fallback else attempt)) & 0xFFFFFFFF
+        if attempt:
+            logging.warning("[Mimi] 第 %d 段静音，%s（种子 %d，重试 %d/2）。", number,
+                            "去掉开头的提示或省略号后重试" if fallback else "保留原句重试",
+                            current, attempt)
+        raw = directory / f"{index}-{attempt}.wav"
+        run([*command, "--seed", str(current), "-o", raw, "--", words],
+            f"第 {number} 段合成", pause_frames)
+        clip = raw.read_bytes()
+        try:
+            render.decode_take(clip)
+        except render.SilentTake:
+            continue
+        return clip
+    raise ValueError(f"第 {number} 段合成 3 次仍为静音。请把过短的感叹词并入上一句，"
+                     "或改用简短的日语提示。仅按换行分段可将同一行合成在一起。")
+
+
 class MimiSpeak(io.ComfyNode):
     @classmethod
     def define_schema(cls):
@@ -157,7 +185,7 @@ class MimiSpeak(io.ComfyNode):
             inputs=[
                 Voice.Input("voice", display_name="音色"),
                 io.String.Input("text", display_name="要生成的日语台词", multiline=True, dynamic_prompts=False,
-                                default=EXAMPLE, tooltip="建议每行一句短日语。不会翻译中文。"),
+                                default=EXAMPLE, tooltip="建议每行一句日语。静音时仅重试该段，最后一次会尝试去掉开头的方括号提示和省略号。"),
                 io.Combo.Input("split", options=SPLIT, default=SPLIT[0], display_name="分段"),
                 io.Int.Input("seed", display_name="种子", default=307, min=0, max=0xFFFFFFFF,
                              control_after_generate=io.ControlAfterGenerate.fixed),
@@ -197,13 +225,11 @@ class MimiSpeak(io.ComfyNode):
         with TemporaryDirectory(prefix="mimi_tts_") as tmp:
             v = Path(tmp) / "speaker.voice.gguf"
             v.write_bytes(speaker)
+            command = [exe, "tts", model, *args, "--threads", "12", "--add-voice", f"v={v}",
+                       "--voice", "v", "--max-seconds", str(max_seconds), "--temperature", str(temperature),
+                       "--top-p", str(top_p), "--top-k", str(top_k)]
             for i, line in enumerate(lines):
-                raw = Path(tmp) / f"{i}.wav"
-                run([exe, "tts", model, *args, "--threads", "12", "--add-voice", f"v={v}",
-                     "--voice", "v", "--max-seconds", str(max_seconds), "--seed", str(seed + i),
-                     "--temperature", str(temperature), "--top-p", str(top_p), "--top-k", str(top_k),
-                     "-o", raw, "--", line], f"第 {i+1} 段合成", pause_frames)
-                clips.append(raw.read_bytes())
+                clips.append(synthesize_take(command, Path(tmp), i, line, seed, pause_frames))
                 progress.update(1)
         return io.NodeOutput((clips, is_mimi))
 

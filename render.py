@@ -11,13 +11,29 @@ from . import dsp
 from .dsp import SR
 
 
+class SilentTake(ValueError):
+    """A valid WAV without enough signal to render."""
+
+
 def trim_silence(x):
     # Keep enough headroom for quiet consonants, even on a very soft reference.
     envelope = signal.fftconvolve(x*x, np.ones(882)/882, mode="same")
     active = np.flatnonzero(envelope > max(10**(-64/10), envelope.max()*1e-5))
     if not active.size:
-        raise ValueError("合成结果只有静音，请检查参考音频或换一个种子。")
+        raise SilentTake("合成结果只有静音。")
     return x[max(0, active[0]-round(.052*SR)):active[-1]+round(.09*SR)]
+
+
+def decode_take(clip, trim=True):
+    with wave.open(BytesIO(clip), "rb") as f:
+        if f.getnchannels() != 1 or f.getsampwidth() != 2 or f.getframerate() != SR:
+            raise ValueError("需要 44.1 kHz、16 位单声道的 Drama-3 输出。")
+        x = np.frombuffer(f.readframes(f.getnframes()), dtype="<i2").astype(float) / 32768
+    if not len(x) or np.max(np.abs(x)) < .001:
+        raise SilentTake("合成结果为空或接近静音。")
+    # Even an untrimmed take needs more than an isolated peak above the noise floor.
+    active = trim_silence(x)
+    return active if trim else x
 
 
 def tempo_pitch(x, speed, pitch):
@@ -61,14 +77,10 @@ def mix(clips, config, check_interrupt):
     parts = [np.zeros((round(.18*SR), 2))]
     for i, clip in enumerate(clips):
         check_interrupt()
-        with wave.open(BytesIO(clip), "rb") as f:
-            if f.getnchannels() != 1 or f.getsampwidth() != 2 or f.getframerate() != SR:
-                raise ValueError("需要 44.1 kHz、16 位单声道的 Drama-3 输出。")
-            x = np.frombuffer(f.readframes(f.getnframes()), dtype="<i2").astype(float) / 32768
-        if not len(x) or np.max(np.abs(x)) < .001:
-            raise ValueError(f"第 {i+1} 段合成无效或为静音，请检查参考和台词，或更换种子。")
-        if config["trim"]:
-            x = trim_silence(x)
+        try:
+            x = decode_take(clip, config["trim"])
+        except SilentTake as exc:
+            raise ValueError(f"第 {i+1} 段干声无效，请在 03 重新合成该段。") from exc
         x = dsp.prepare_audio(x)
         if config["devoice"]:
             x = dsp.remove_tone(x, config["devoice"])
