@@ -17,7 +17,7 @@ from comfy.utils import ProgressBar
 from comfy_api.latest import ComfyExtension, io
 import folder_paths
 
-from . import render
+from . import preprocess, render
 
 ROOT = Path(__file__).resolve().parent
 SPEECH = ROOT / "bin/speech-vulkan.exe"
@@ -95,6 +95,10 @@ def run(command, stage, pause_frames=24):
                 proc.kill()
                 proc.communicate()
     if proc.returncode == 3 and command[1] == "tts":
+        output = Path(command[command.index("-o") + 1])
+        if output.is_file() and output.stat().st_size >= 44:
+            logging.warning("[Mimi] %s达到时长上限，保留已生成的音频。", stage)
+            return
         raise ValueError(f"{stage}达到时长上限。请拆短台词或提高「单段上限」。")
     if proc.returncode == 0xC0000135 and command[0] == SPEECH:
         raise RuntimeError("无法加载 Vulkan 运行库，请更新显卡驱动，或在 03 选择 CPU。")
@@ -149,7 +153,7 @@ class MimiVoice(io.ComfyNode):
             return io.NodeOutput((voice.read_bytes(), is_mimi, model, has_silence_codes))
 
 
-def synthesize_take(command, directory, index, line, seed, pause_frames):
+def synthesize_take(command, directory, index, line, seed, pause_frames, *, retry=False):
     """Retry silence locally, keeping the numbering and seeds of later lines."""
     number = index + 1
     # A leading stage direction or a long ellipsis can swallow a short interjection.
@@ -167,13 +171,91 @@ def synthesize_take(command, directory, index, line, seed, pause_frames):
         run([*command, "--seed", str(current), "-o", raw, "--", words],
             f"第 {number} 段合成", pause_frames)
         clip = raw.read_bytes()
+        if not retry:
+            return clip
+        if not attempt:
+            first = clip
         try:
             render.decode_take(clip)
         except render.SilentTake:
             continue
         return clip
-    raise ValueError(f"第 {number} 段合成 3 次仍为静音。请把过短的感叹词并入上一句，"
-                     "或改用简短的日语提示。仅按换行分段可将同一行合成在一起。")
+    logging.info("[Mimi] 第 %d 段重试后仍为静音，保留首次输出。", number)
+    return first
+
+
+TAG = preprocess.TAG
+BOUNDARY = re.compile(TAG + r"|[。！？!?]+[」』”’]*")
+SHORT_DEFAULT = 3
+
+
+def split_sentences(line):
+    # A question mark in a direction is not the end of a spoken sentence.
+    start = 0
+    for token in BOUNDARY.finditer(line):
+        if token[0][0] not in "[［":
+            yield line[start:token.end()]
+            start = token.end()
+    yield line[start:]
+
+
+def plan_groups(text, split, merge_short, mode="关闭", kana=False):
+    if mode not in preprocess.MODES:
+        raise ValueError("请选择有效的台词预处理模式。")
+    reader = preprocess.local_reader() if kana else None
+    if kana and reader is None:
+        logging.warning("[Mimi] 没有可用的本地日语读音词典，将保留汉字。")
+    lines = []
+    can_append = False
+    for row in text.splitlines():
+        if not row.strip():
+            can_append = False
+            continue
+        if mode != "关闭":
+            row = preprocess.normalize_row(row, mode == "稳定优先")
+        sentences = split_sentences(row) if split == SPLIT[0] else [row]
+        for part in (p for sentence in sentences for p in preprocess.prepare_part(sentence.strip(), mode)):
+            if not part:
+                continue
+            count = preprocess.length(part)
+            if reader is not None:
+                part = preprocess.to_kana(part, reader)
+            if can_append and 0 < count <= merge_short:
+                lines[-1].append(part)
+            else:
+                lines.append([part])
+            # A standalone event such as [吐息] should keep its own take.
+            can_append = count > 0
+    return lines
+
+
+def group_text(parts):
+    return "".join(part if i == 0 or parts[i-1][-1] in "、。，,！？!?…⋯.」』"
+                   else "、" + part for i, part in enumerate(parts))
+
+
+def synthesize_group(command, directory, index, parts, seed, pause_frames, max_seconds, retry=False):
+    merged = len(parts) > 1
+    original = synthesize_take(command, directory, index, group_text(parts), seed,
+                               pause_frames, retry=retry and not merged)
+    if not retry or not merged:
+        return original
+    try:
+        render.decode_take(original, check_tail=True)
+        return original
+    except render.SilentTake as exc:
+        logging.warning("[Mimi] 第 %d 段：%s 分句重试后仍作为一段播放。", index+1, exc)
+        # Use distinct output paths, even if a backend leaves an old WAV on disk.
+        clips = []
+        for j, part in enumerate(parts):
+            work = directory / f"recover-{index}-{j}"
+            work.mkdir()
+            clips.append(synthesize_take(command, work, index, part, seed + 1 + j, pause_frames, retry=True))
+        try:
+            return render.join_takes(clips, max_seconds)
+        except (render.SilentTake, render.RecoveryTooLong) as reason:
+            logging.info("[Mimi] 第 %d 段保留首次合成结果。%s", index+1, reason)
+            return original
 
 
 class MimiSpeak(io.ComfyNode):
@@ -181,11 +263,11 @@ class MimiSpeak(io.ComfyNode):
     def define_schema(cls):
         return io.Schema(
             node_id="MimiASMRSpeak", display_name="Mimi · 日语合成", category=CATEGORY,
-            description="输入要生成的日语台词。每段单独合成，种子依次加一。固定种子后可单独调整双耳效果。",
+            description="先分段，再将短句并入上一段。按合并后的段落递增种子、切换耳侧。空行可阻止合并。",
             inputs=[
                 Voice.Input("voice", display_name="音色"),
                 io.String.Input("text", display_name="要生成的日语台词", multiline=True, dynamic_prompts=False,
-                                default=EXAMPLE, tooltip="建议每行一句日语。静音时仅重试该段，最后一次会尝试去掉开头的方括号提示和省略号。"),
+                                default=EXAMPLE, tooltip="建议每行一句日语。默认直接输出，静音段也保留。"),
                 io.Combo.Input("split", options=SPLIT, default=SPLIT[0], display_name="分段"),
                 io.Int.Input("seed", display_name="种子", default=307, min=0, max=0xFFFFFFFF,
                              control_after_generate=io.ControlAfterGenerate.fixed),
@@ -197,16 +279,24 @@ class MimiSpeak(io.ComfyNode):
                 io.Int.Input("pause_frames", display_name="句内停顿上限（帧）", default=24, min=0, max=200,
                              tooltip="限带静音码的 small 模型。0 关闭限制。句间留白在 KU100 节点调。"),
                 io.Combo.Input("device", options=DEVICES, default=DEVICES[0], display_name="推理设备"),
-            ], outputs=[Takes.Output(display_name="分段干声")])
+                io.Int.Input("merge_short", display_name="短句合并字数（0 关）", default=SHORT_DEFAULT,
+                             min=0, max=12, step=1, optional=True,
+                             tooltip="0 关闭。忽略方括号提示、标点和空格。空行阻止合并。合并后共用耳侧，不插入段间留白。"),
+                io.Boolean.Input("retry_silence", display_name="静音自动重试", default=False, optional=True,
+                                 tooltip="默认关闭，保留第一次合成。开启后只重试静音或长尾静音段，重试无效仍保留首次结果。"),
+                io.Combo.Input("text_mode", options=preprocess.MODES, default="关闭", optional=True,
+                               display_name="台词预处理",
+                               tooltip="轻度整理标点并保留情绪提示。稳定优先还会过滤不支持的提示、减少短句内停顿。短句合并字数独立控制。"),
+                io.Boolean.Input("kana", display_name="汉字转假名（本地词典）", default=False, optional=True,
+                                 tooltip="独立开关。使用已有的 Open JTalk 词典，找不到词典时保留汉字，不下载。"),
+            ], outputs=[Takes.Output(display_name="分段干声"), io.String.Output(display_name="实际分段台词")])
 
     @classmethod
-    def execute(cls, voice, text, split, seed, temperature, top_p, top_k, max_seconds, pause_frames, device):
+    def execute(cls, voice, text, split, seed, temperature, top_p, top_k, max_seconds, pause_frames, device,
+                merge_short=SHORT_DEFAULT, retry_silence=False, text_mode="关闭", kana=False):
         if split not in SPLIT or device not in DEVICES:
             raise ValueError("请选择有效的分段方式和设备。")
-        lines = text.strip().splitlines()
-        if split == SPLIT[0]:
-            lines = [part for line in lines for part in re.split(r"(?<=[。！？!?])(?![。！？!?」』])", line)]
-        lines = [line.strip() for line in lines if line.strip()]
+        lines = plan_groups(text, split, merge_short, text_mode, kana)
         if not lines:
             raise ValueError("请填写要生成的日语台词。")
         speaker, is_mimi, model, has_silence_codes = voice
@@ -228,10 +318,11 @@ class MimiSpeak(io.ComfyNode):
             command = [exe, "tts", model, *args, "--threads", "12", "--add-voice", f"v={v}",
                        "--voice", "v", "--max-seconds", str(max_seconds), "--temperature", str(temperature),
                        "--top-p", str(top_p), "--top-k", str(top_k)]
-            for i, line in enumerate(lines):
-                clips.append(synthesize_take(command, Path(tmp), i, line, seed, pause_frames))
+            for i, parts in enumerate(lines):
+                clips.append(synthesize_group(command, Path(tmp), i, parts, seed, pause_frames, max_seconds,
+                                              retry=retry_silence))
                 progress.update(1)
-        return io.NodeOutput((clips, is_mimi))
+        return io.NodeOutput((clips, is_mimi), "\n".join(group_text(parts) for parts in lines))
 
 
 class MimiKU100(io.ComfyNode):

@@ -1,0 +1,4 @@
+interface:
+  display_name: "Mimi · Drama-3 日语台词"
+  short_description: "为 ComfyUI 耳语节点写日语台词，控制字数、分段和表演提示"
+  default_prompt: "用 $mimi-drama3-script 写一篇雨夜陪伴的日语轻语，正文 240 字，分 4 段，每行 10 到 18 字，少量表演指令，附节点参数。"

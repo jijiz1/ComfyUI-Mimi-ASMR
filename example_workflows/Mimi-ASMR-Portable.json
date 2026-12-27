@@ -143,7 +143,7 @@
       ],
       "size": [
         392,
-        452
+        592
       ],
       "flags": {},
       "order": 2,
@@ -235,6 +235,42 @@
           "widget": {
             "name": "device"
           }
+        },
+        {
+          "name": "merge_short",
+          "type": "INT",
+          "label": "短句合并字数（0 关）",
+          "link": null,
+          "widget": {
+            "name": "merge_short"
+          }
+        },
+        {
+          "name": "retry_silence",
+          "type": "BOOLEAN",
+          "label": "静音自动重试",
+          "link": null,
+          "widget": {
+            "name": "retry_silence"
+          }
+        },
+        {
+          "name": "text_mode",
+          "type": "COMBO",
+          "label": "台词预处理",
+          "link": null,
+          "widget": {
+            "name": "text_mode"
+          }
+        },
+        {
+          "name": "kana",
+          "type": "BOOLEAN",
+          "label": "汉字转假名（本地词典）",
+          "link": null,
+          "widget": {
+            "name": "kana"
+          }
         }
       ],
       "outputs": [
@@ -246,6 +282,13 @@
             3
           ],
           "label": "分段干声"
+        },
+        {
+          "name": "STRING",
+          "type": "STRING",
+          "slot_index": 1,
+          "links": [],
+          "label": "实际分段台词"
         }
       ],
       "properties": {
@@ -261,7 +304,11 @@
         30,
         25,
         24,
-        "GPU · Vulkan"
+        "GPU · Vulkan",
+        3,
+        false,
+        "轻度优化",
+        false
       ],
       "color": "#44334f",
       "bgcolor": "#51405c"
@@ -483,7 +530,7 @@
       "title": "Mimi   /   使用提示",
       "pos": [
         495,
-        603
+        734
       ],
       "size": [
         392,

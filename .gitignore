@@ -1,6 +1,7 @@
 __pycache__/
 *.py[cod]
 model_dir.txt
+kana_dir.txt
 *.gguf
 *.wav
 *.mp3
