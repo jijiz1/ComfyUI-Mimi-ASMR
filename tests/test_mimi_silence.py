@@ -35,10 +35,11 @@ class SilenceTests(unittest.TestCase):
         self.silent = wav([2]*18000)
         self.click = wav([0]*9000 + [100] + [0]*9000)
 
-    def speak(self, text, responses, seed=431, **kwargs):
+    def speak(self, text, responses, seed=431, split_mode=0, **kwargs):
         items = iter(responses)
 
-        def run(command, stage, pause_frames):
+        def run(command, stage, pause_frames, *, single_row):
+            self.assertEqual(single_row, split_mode == 1)
             self.calls.append((int(command[command.index("--seed")+1]), command[-1]))
             clip = next(items)
             if isinstance(clip, Exception):
@@ -47,7 +48,7 @@ class SilenceTests(unittest.TestCase):
 
         with patch.object(plugin, "run", run), patch.object(plugin, "ProgressBar"):
             voice = (b"test", False, Path("dummy.gguf"), True)
-            return plugin.MimiSpeak.execute(voice, text, plugin.SPLIT[0], seed, 1, .9, 30,
+            return plugin.MimiSpeak.execute(voice, text, plugin.SPLIT[split_mode], seed, 1, .9, 30,
                                             25, 24, plugin.DEVICES[2], **kwargs).result[0][0]
 
     def test_merge_default(self):
@@ -96,11 +97,27 @@ class SilenceTests(unittest.TestCase):
         self.assertEqual(f("ねえ。こっちだよ。はい。うん。", sentences, 2),
                          ["ねえ。", "こっちだよ。はい。うん。"])
         self.assertEqual(f("声が聞こえる\n［小声］ ……あ！\n\nん。", rows, 1),
-                         ["声が聞こえる、［小声］ ……あ！", "ん。"])
+                         ["声が聞こえる", "［小声］ ……あ！", "ん。"])
         self.assertEqual(f("おはよう。\n[吐息]\nん。", rows, 3), ["おはよう。", "[吐息]", "ん。"])
         self.assertEqual(f("聞こえる？うん。", rows, 0), ["聞こえる？うん。"])
         self.assertEqual(f("聞こえる？うん。", sentences, 1), ["聞こえる？", "うん。"])
         self.assertEqual(f("聞こえる？うん。", sentences, 2), ["聞こえる？うん。"])
+
+    def test_row_mode_never_splits_or_merges(self):
+        line = "手を貸してくれる？冷たいね、指先が。姉ちゃんが温めてあげる。恥ずかしがらなくていいよ。小さい頃もこうしてたでしょ。"
+        for mode in plugin.preprocess.MODES:
+            with self.subTest(mode=mode), patch.object(plugin.preprocess, "long_parts", side_effect=AssertionError):
+                self.calls.clear()
+                spoken = line.replace("、", "") if mode == "稳定优先" else line
+                clips = self.speak(line*2 + "\r\nん。\n\n" + line, [self.good]*3,
+                                   split_mode=1, text_mode=mode, merge_short=12, retry_silence=True)
+                self.assertEqual(self.calls, [(431, spoken*2), (432, "ん。"), (433, spoken)])
+                self.assertEqual(len(clips), 3)
+
+    def test_row_retry_keeps_whole_line(self):
+        line = "[囁き]こっちの耳でも聞いてね、聞こえる？" * 5
+        self.speak(line, [self.silent, self.good], split_mode=1, text_mode="轻度优化", retry_silence=True)
+        self.assertEqual(self.calls, [(431, line), (432, line)])
 
     def test_merged_tail_recovery(self):
         tail = wav(np.r_[1800*np.sin(np.arange(8000)*.1), np.zeros(2*44100)])

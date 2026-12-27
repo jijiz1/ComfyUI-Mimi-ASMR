@@ -87,14 +87,15 @@ def long_parts(text, limit):
         yield text
 
 
-def prepare_part(part, mode):
+def prepare_part(part, mode, *, allow_split=True):
     if mode == MODES[0]:
         yield part
         return
     stable = mode == MODES[2]
     if not length(part) and not TOKENS.search(part):
         return
-    for phrase in long_parts(part, 24 if stable else 36):
+    phrases = long_parts(part, 24 if stable else 36) if allow_split else (part,)
+    for phrase in phrases:
         if stable:
             phrase = phrase.replace("…", "、").strip("、 ")
             if length(phrase) <= 14:
